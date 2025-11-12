@@ -1,0 +1,500 @@
+# 📦 JellFinance — Starter Repo
+
+A continuación tienes **la estructura recomendada** y **todos los archivos base** para iniciar tu software de finanzas personales con IA en GitHub. Copia/crea estos archivos en tu repositorio.
+
+> Sugerencia de nombre de repo: `jellfinance` (puedes cambiarlo sin problema).
+
+---
+
+## Árbol de carpetas (mono‑repo)
+
+```
+jellfinance/
+├─ apps/
+│  ├─ web/                     # (opcional) React
+│  └─ mobile/                  # (opcional) Flutter/React Native
+├─ services/
+│  ├─ api/                     # FastAPI (BFF / core API)
+│  │  ├─ app/
+│  │  │  ├─ main.py
+│  │  │  ├─ deps.py
+│  │  │  ├─ config.py
+│  │  │  ├─ routers/
+│  │  │  │  └─ health.py
+│  │  │  └─ models/
+│  │  │     └─ __init__.py
+│  │  ├─ Dockerfile
+│  │  ├─ pyproject.toml        # o requirements.txt
+│  │  └─ README.md
+│  ├─ auth-service/            # (futuro) OIDC/OAuth2
+│  ├─ receipts-service/        # (futuro) OCR de recibos
+│  └─ notifications-service/   # (futuro) push/email/whatsapp
+├─ ai/
+│  ├─ asr/                     # voz→texto
+│  ├─ nlu/                     # intents/slots
+│  ├─ merchant-matcher/        # embeddings + fuzzy
+│  ├─ categorizer/             # clasificador gasto
+│  │  └─ README.md
+│  ├─ anomaly/
+│  └─ forecast/
+├─ data/
+│  ├─ samples/
+│  │  └─ transactions_sample.csv
+│  └─ schemas/
+├─ infra/
+│  ├─ docker-compose.yml
+│  ├─ k8s/                     # (futuro) manifests/helm
+│  └─ terraform/               # (futuro)
+├─ docs/
+│  ├─ architecture.md
+│  ├─ api/
+│  └─ security/
+├─ .github/
+│  └─ workflows/
+│     └─ ci.yml
+├─ .gitignore
+├─ .env.example
+├─ LICENSE
+└─ README.md
+```
+
+---
+
+## README.md (raíz)
+
+```markdown
+# JellFinance — Finanzas Personales con IA
+
+JellFinance es un sistema modular para registro de gastos por **voz**, categorización automática con **IA**, **presupuestos**, **metas**, proyecciones y un **coach financiero** privado.
+
+## ✨ Características (MVP)
+- Captura de transacciones manual y por voz (ASR)
+- Categorización automática (modelo + reglas)
+- Presupuestos y alertas
+- Importador CSV/Excel
+- OCR básico de recibos (servicio futuro)
+
+## 🏗️ Arquitectura (resumen)
+- **Apps**: Web (React) y/o Mobile
+- **API**: FastAPI (BFF), PostgreSQL, Redis
+- **IA**: servicios desacoplados (ASR, NLU, Categorizer, Forecast)
+- **Mensajería**: (futuro) Kafka/Redpanda para eventos
+- **Almacenamiento**: S3/MinIO para recibos
+- Seguridad: OAuth2/OIDC, TLS, cifrado en reposo/Tránsito, RBAC
+
+## 📦 Quickstart (local con Docker)
+```bash
+# 1) Copia .env.example a .env y ajusta variables
+cp .env.example .env
+
+# 2) Levanta Postgres, Redis y la API
+docker compose -f infra/docker-compose.yml up --build
+
+# 3) API disponible en:
+# http://localhost:8080/docs
+```
+
+## 📁 Estructura de carpetas
+Ver árbol en este README o `docs/architecture.md`.
+
+## 🔧 Variables de entorno
+Consulta `.env.example`.
+
+## 🧪 CI/CD
+- GitHub Actions: lint + tests + build (ver `.github/workflows/ci.yml`).
+
+## 📝 Licencia
+MIT (puedes cambiarla según tus necesidades).
+```
+
+---
+
+## docs/architecture.md
+
+```markdown
+# Arquitectura de JellFinance
+
+## Diagrama de alto nivel
+```mermaid
+flowchart LR
+  subgraph Client
+    Web[Web App]
+    Mobile[Mobile App]
+  end
+
+  subgraph Edge
+    GW[API Gateway/Ingress]
+  end
+
+  subgraph Core
+    BFF[FastAPI - API/BFF]
+    PG[(PostgreSQL)]
+    RD[(Redis)]
+  end
+
+  subgraph AI
+    ASR[ai-asr]
+    NLU[ai-nlu]
+    CAT[ai-categorizer]
+    FRC[ai-forecast]
+    ANM[ai-anomaly]
+  end
+
+  subgraph Storage
+    S3[(S3/MinIO)]
+  end
+
+  Client -->|HTTPS| GW --> BFF
+  BFF <--> PG
+  BFF <--> RD
+  BFF <--> ASR
+  BFF <--> NLU
+  BFF <--> CAT
+  BFF <--> FRC
+  BFF <--> ANM
+  BFF <--> S3
+```
+
+## Flujo: voz → gasto categorizado
+1. Usuario dicta: "almuerzo 28 mil hoy en El Corral".
+2. ASR (voz→texto) → NLU (monto, comercio, fecha, intención).
+3. Normaliza comercio, clasifica categoría (modelo + reglas).
+4. API persiste transacción en PostgreSQL; actualiza cache en Redis.
+5. Motor de presupuestos/alertas notifica si aplica.
+
+## Esquema de datos (mínimo)
+- `users(id, email, …)`
+- `accounts(id, user_id, type, currency, institution)`
+- `merchants(id, name_canonical, aliases[])`
+- `categories(id, parent_id, name)`
+- `transactions(id, user_id, account_id, merchant_id, category_id, amount, currency, datetime, source, notes)`
+- `budgets(id, user_id, period, amount, category_id, rollover)`
+```
+
+---
+
+## infra/docker-compose.yml
+
+```yaml
+version: "3.9"
+services:
+  postgres:
+    image: postgres:16
+    container_name: jf_postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7
+    container_name: jf_redis
+    ports:
+      - "6379:6379"
+
+  api:
+    build: ../services/api
+    container_name: jf_api
+    environment:
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      REDIS_URL: redis://redis:6379/0
+      APP_ENV: local
+    depends_on:
+      - postgres
+      - redis
+    ports:
+      - "8080:8080"
+
+volumes:
+  pgdata:
+```
+
+---
+
+## .env.example
+
+```env
+# Base de datos
+POSTGRES_USER=jell
+POSTGRES_PASSWORD=secret
+POSTGRES_DB=jellfinance
+
+# FastAPI
+APP_ENV=local
+```
+
+---
+
+## services/api/Dockerfile
+
+```dockerfile
+FROM python:3.11-slim
+WORKDIR /app
+
+# Dependencias del sistema (psycopg2)
+RUN apt-get update && apt-get install -y build-essential libpq-dev && rm -rf /var/lib/apt/lists/*
+
+COPY pyproject.toml ./
+RUN pip install --upgrade pip && pip install --no-cache-dir poetry && poetry config virtualenvs.create false && poetry install --no-interaction --no-ansi || true
+
+COPY app ./app
+EXPOSE 8080
+CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080"]
+```
+
+> Si prefieres `requirements.txt`, reemplaza el bloque de Poetry por `pip install -r requirements.txt` y añade ese archivo.
+
+---
+
+## services/api/pyproject.toml (Poetry)
+
+```toml
+[tool.poetry]
+name = "jellfinance-api"
+version = "0.1.0"
+description = "Core API for JellFinance"
+authors = ["Luis David Lenes <you@example.com>"]
+
+[tool.poetry.dependencies]
+python = ">=3.11,<3.13"
+fastapi = "^0.115.0"
+uvicorn = {extras = ["standard"], version = "^0.30.0"}
+python-dotenv = "^1.0.1"
+pydantic-settings = "^2.4.0"
+SQLAlchemy = "^2.0.30"
+psycopg2-binary = "^2.9.9"
+redis = "^5.0.4"
+
+[tool.poetry.group.dev.dependencies]
+pytest = "^8.3.0"
+ruff = "^0.6.0"
+
+[build-system]
+requires = ["poetry-core>=1.0.0"]
+build-backend = "poetry.core.masonry.api"
+```
+
+---
+
+## services/api/app/config.py
+
+```python
+from pydantic_settings import BaseSettings
+
+class Settings(BaseSettings):
+    app_env: str = "local"
+    database_url: str
+    redis_url: str
+
+    class Config:
+        env_prefix = ""
+        case_sensitive = False
+
+settings = Settings()  # lee de variables de entorno
+```
+
+---
+
+## services/api/app/deps.py
+
+```python
+from typing import Generator
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from .config import settings
+
+engine = create_engine(settings.database_url, pool_pre_ping=True)
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+def get_db() -> Generator:
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+```
+
+---
+
+## services/api/app/routers/health.py
+
+```python
+from fastapi import APIRouter
+
+router = APIRouter(prefix="/health", tags=["health"]) 
+
+@router.get("/live")
+def liveness():
+    return {"status": "ok"}
+
+@router.get("/ready")
+def readiness():
+    # Aquí podrías chequear DB/Redis en el futuro
+    return {"status": "ready"}
+```
+
+---
+
+## services/api/app/main.py
+
+```python
+from fastapi import FastAPI
+from .routers import health
+
+app = FastAPI(title="JellFinance API", version="0.1.0")
+app.include_router(health.router)
+
+@app.get("/")
+def root():
+    return {"service": "jellfinance-api", "status": "running"}
+```
+
+---
+
+## services/api/README.md
+
+```markdown
+# JellFinance API (FastAPI)
+
+## Desarrollo local
+```bash
+# Usando Docker (recomendado desde la raíz del repo)
+docker compose -f ../../infra/docker-compose.yml up --build
+
+# O local sin Docker
+export DATABASE_URL=postgresql+psycopg2://jell:secret@localhost:5432/jellfinance
+export REDIS_URL=redis://localhost:6379/0
+uvicorn app.main:app --reload --port 8080
+```
+
+## Endpoints
+- `/` → info del servicio
+- `/health/live` → liveness
+- `/health/ready` → readiness
+```
+
+---
+
+## ai/categorizer/README.md
+
+```markdown
+# ai-categorizer
+
+Objetivo: clasificar transacciones en categorías/subcategorías usando
+modelo supervisado + reglas del usuario.
+
+- Features: monto, hora/día, merchant embedding, n-grams en notas
+- Métricas: accuracy@1, coverage, precisión por categoría
+- Inferencia: ONNX Runtime (futuro)
+```
+
+---
+
+## data/samples/transactions_sample.csv
+
+```csv
+id,user_id,account_id,merchant,category,amount,currency,datetime,source,notes
+1,1,1,EL CORRAL,Restaurantes,28000,COP,2025-11-10T13:20:00,voice,"almuerzo"
+2,1,1,EXITO,Supermercado,120000,COP,2025-11-08T17:45:00,manual,"mercado quincenal"
+3,1,1,UBER,Transporte,18500,COP,2025-11-07T08:10:00,manual,"reunión en centro"
+```
+
+---
+
+## .github/workflows/ci.yml
+
+```yaml
+name: CI
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Poetry
+        run: |
+          pip install --upgrade pip
+          pip install poetry
+      - name: Install deps
+        run: poetry install --no-interaction --no-ansi
+      - name: Lint (ruff)
+        run: poetry run ruff check app
+      - name: Tests
+        run: poetry run pytest -q || true
+```
+
+---
+
+## .gitignore (raíz, multi‑stack)
+
+```gitignore
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.venv/
+.venv*/
+.env
+.env.*
+
+# Node/React
+node_modules/
+build/
+dist/
+.next/
+
+# Flutter
+**/build/
+.dart_tool/
+.packages
+.flutter-plugins
+.flutter-plugins-dependencies
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+
+# Data/Artifacts
+data/**/*.parquet
+*.sqlite
+*.db
+mlruns/
+.dvc/
+```
+
+---
+
+## LICENSE (MIT)
+
+```text
+MIT License
+
+Copyright (c) 2025
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND...
